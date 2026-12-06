@@ -1,0 +1,511 @@
+'use strict';
+// G&G Rack web player: audio engine, queue, library menu, controls.
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked: fine */ } },
+    del(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } },
+  };
+
+  // ---------------------------------------------------------------------------------------------
+  // state
+  // ---------------------------------------------------------------------------------------------
+  const S = {
+    creds: store.get('gng.creds', null),
+    queue: [], qi: -1, source: null, radio: null,
+    vol: store.get('gng.vol', 0.9),
+    skin: Math.min(store.get('gng.skin', 0), GNG_SKINS.length - 1),
+    corsBad: store.get('gng.corsBad', {}),     // host -> true when cross-origin audio reads are refused
+    errRun: 0,
+  };
+
+  const rack = new Rack($('stage'));
+  rack.setSkin(S.skin);
+  const logo = new Image();
+  logo.onload = () => rack.setLogo(logo);
+  logo.src = 'logo.png';
+
+  let toastTimer = 0;
+  function toast(msg, ms = 4200) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+  }
+  const hostOf = (u) => { try { return new URL(u).host; } catch (e) { return ''; } };
+
+  // ---------------------------------------------------------------------------------------------
+  // audio engine
+  // ---------------------------------------------------------------------------------------------
+  const Eng = {
+    ctx: null, elC: null, elN: null, cur: null, gain: null, anL: null, anR: null, analyzer: null,
+    bufL: new Float32Array(WINDOW), bufR: new Float32Array(WINDOW), ring: [], ls: null, track: null,
+    scrobbled: false, nowSent: false,
+
+    makeEls() {
+      if (this.elN) return;
+      this.elN = new Audio(); this.elN.preload = 'auto';
+      this.elC = new Audio(); this.elC.preload = 'auto'; this.elC.crossOrigin = 'anonymous';
+      for (const el of [this.elC, this.elN]) {
+        el.addEventListener('playing', () => this.onPlaying(el));
+        el.addEventListener('pause', () => { if (el === this.cur) rack.setPlaying(false), syncPlayBtn(); });
+        el.addEventListener('ended', () => { if (el === this.cur) next(true); });
+        el.addEventListener('error', () => this.onError(el));
+        el.addEventListener('timeupdate', () => this.onTime(el));
+        el.addEventListener('durationchange', () => { if (el === this.cur) updateSession(); });
+      }
+    },
+
+    /** Created lazily: browsers only allow audio contexts after a click or key press. */
+    ensureCtx() {
+      this.makeEls();
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AC({ latencyHint: 'playback' });
+        const src = ctx.createMediaElementSource(this.elC);
+        const split = ctx.createChannelSplitter(2);
+        const up = ctx.createGain();                    // forces a stereo view of the signal so mono sources feed both sides, like the Android tap
+        up.channelCount = 2; up.channelCountMode = 'explicit'; up.channelInterpretation = 'speakers';
+        const anL = ctx.createAnalyser(), anR = ctx.createAnalyser();
+        anL.fftSize = anR.fftSize = WINDOW; anL.smoothingTimeConstant = anR.smoothingTimeConstant = 0;
+        const gain = ctx.createGain();
+        src.connect(up); up.connect(split); split.connect(anL, 0); split.connect(anR, 1);   // analysis taps sit before the volume
+        src.connect(gain); gain.connect(ctx.destination);
+        this.ctx = ctx; this.gain = gain; this.anL = anL; this.anR = anR;
+        this.analyzer = new Analyzer(ctx.sampleRate);
+      }
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    },
+
+    corsAllowed(host) { return !S.corsBad[host]; },
+
+    rgFor(track) { return track && typeof track.gainDb === 'number' ? Math.min(1, Math.pow(10, track.gainDb / 20)) : 1; },
+
+    applyVolume() {
+      const g = S.vol * this.rgFor(this.track);
+      if (this.gain) this.gain.gain.value = g;
+      if (this.elN) this.elN.volume = clamp(g, 0, 1);
+      if (this.elC) this.elC.volume = 1;
+    },
+
+    /** urlFor(transcode) -> stream url. opts: {radio, track} */
+    play(urlFor, opts) {
+      this.ensureCtx();
+      const probeUrl = urlFor(false);
+      const host = hostOf(probeUrl);
+      this.ls = {
+        urlFor, host, radio: !!opts.radio, transcode: false, played: false, probing: false,
+        mode: this.corsAllowed(host) ? 'cors' : 'plain',
+      };
+      this.track = opts.track || null; this.scrobbled = false; this.nowSent = false;
+      this.attempt(0);
+    },
+
+    attempt(startAt) {
+      const ls = this.ls;
+      const el = ls.mode === 'cors' ? this.elC : this.elN;
+      const other = el === this.elC ? this.elN : this.elC;
+      other.pause(); other.removeAttribute('src'); other.load();
+      this.cur = el;
+      this.applyVolume();
+      el.src = ls.urlFor(ls.transcode);
+      if (startAt > 0) el.currentTime = startAt;
+      const p = el.play();
+      if (p && p.catch) p.catch((e) => {
+        if (e && e.name === 'NotAllowedError') { rack.setPlaying(false); syncPlayBtn(); toast('Press play to start (the browser blocked autoplay)'); }
+        // other rejections arrive through the element's error event
+      });
+    },
+
+    onPlaying(el) {
+      if (el !== this.cur) return;
+      const ls = this.ls;
+      ls.played = true; S.errRun = 0;
+      if (el === this.elN && ls.probing) {
+        ls.probing = false;
+        S.corsBad[ls.host] = true; store.set('gng.corsBad', S.corsBad);
+        toast('Spectrum and meters are off for this server: it does not allow cross-origin audio. Use Retest after adding CORS headers.', 9000);
+      }
+      rack.setPlaying(true); syncPlayBtn(); updateInfo(); updateSession();
+      if (!this.nowSent && this.track && !ls.radio && S.creds) { this.nowSent = true; Subsonic.scrobble(S.creds, this.track.id, false); }
+    },
+
+    onError(el) {
+      if (el !== this.cur || !el.getAttribute('src')) return;
+      const ls = this.ls;
+      if (ls.mode === 'cors' && !ls.played) {          // maybe the server refuses cross-origin reads: try plain playback
+        ls.mode = 'plain'; ls.probing = true; this.attempt(0); return;
+      }
+      if (ls.mode === 'plain' && ls.probing && !ls.played) {   // plain playback failed too: a real error, do not blame CORS
+        ls.probing = false; ls.mode = this.corsAllowed(ls.host) ? 'cors' : 'plain';
+        if (!ls.transcode && !ls.radio) { ls.transcode = true; this.attempt(0); return; }
+      } else if (!ls.played && !ls.transcode && !ls.radio) {
+        ls.transcode = true; this.attempt(0); return;
+      }
+      S.errRun++;
+      toast(ls.radio ? 'Cannot play this station' : 'Cannot play this track, skipping');
+      if (!ls.radio && S.errRun < 4) setTimeout(() => next(true), 600);
+      else { rack.setPlaying(false); syncPlayBtn(); }
+    },
+
+    onTime(el) {
+      if (el !== this.cur) return;
+      const dur = this.duration();
+      if (!this.scrobbled && this.track && !this.ls.radio && S.creds && dur > 30 && el.currentTime >= Math.min(dur * 0.5, 240)) {
+        this.scrobbled = true; Subsonic.scrobble(S.creds, this.track.id, true);
+      }
+    },
+
+    pos() { return this.cur ? this.cur.currentTime * 1000 : 0; },
+    duration() {
+      const d = this.cur && this.cur.duration;
+      if (d && isFinite(d)) return d;
+      return this.track && this.track.duration ? this.track.duration : 0;
+    },
+    stop() { for (const el of [this.elC, this.elN]) if (el) { el.pause(); el.removeAttribute('src'); el.load(); } this.cur = null; },
+
+    /** Analysis feed for the display: newest frame that is at least the output latency old. */
+    provider(now) {
+      const ok = this.ctx && this.cur === this.elC && !this.cur.paused && !this.cur.ended && this.ctx.state === 'running' && this.ls && this.ls.played;
+      if (!ok) { this.ring.length = 0; return { live: false, frame: null }; }
+      this.anL.getFloatTimeDomainData(this.bufL); this.anR.getFloatTimeDomainData(this.bufR);
+      const f = this.analyzer.analyze(this.bufL, this.bufR);
+      this.ring.push({ t: now, f });
+      const lat = clamp(((this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0)) * 1000, 20, 400);
+      let out = null;
+      while (this.ring.length && this.ring[0].t <= now - lat) out = this.ring.shift().f;
+      return { live: true, frame: out };
+    },
+  };
+  rack.provider = (now) => Eng.provider(now);
+  rack.getPos = () => Eng.pos();
+  rack.getDur = () => Eng.duration() * 1000;
+
+  // ---------------------------------------------------------------------------------------------
+  // queue and transport
+  // ---------------------------------------------------------------------------------------------
+  function playQueue(tracks, index, source) {
+    if (!tracks.length) return;
+    S.queue = tracks; S.qi = index; S.source = source || null; S.radio = null;
+    startCurrent();
+  }
+
+  function startCurrent() {
+    const t = S.queue[S.qi];
+    if (!t || !S.creds) return;
+    const c = S.creds;
+    rack.setSource(S.source);
+    rack.setTrack(t.title, t.artist, t.album, (t.suffix || '').toUpperCase());
+    rack.setMessage('');
+    loadArt(t.coverArt);
+    Eng.play((tc) => Subsonic.streamUrl(c, t.id, tc), { track: t });
+    document.title = `${t.artist ? t.artist + ' – ' : ''}${t.title} · G&G Rack`;
+  }
+
+  function playRadio(st) {
+    if (!S.creds) return;
+    S.radio = st; S.queue = []; S.qi = -1; S.source = null;
+    rack.setSource(null);
+    rack.setTrack(st.name, 'Live radio', '', 'LIVE');
+    rack.setMessage('');
+    rack.setArt(null);
+    Eng.play(() => st.streamUrl, { radio: true, track: null });
+    document.title = `${st.name} · G&G Rack`;
+  }
+
+  let artSeq = 0;
+  function loadArt(id) {
+    const seq = ++artSeq;
+    if (!id || !S.creds) { rack.setArt(null); return; }
+    const img = new Image();
+    img.onload = () => { if (seq === artSeq) rack.setArt(img); };
+    img.onerror = () => { if (seq === artSeq) rack.setArt(null); };
+    img.src = Subsonic.coverArtUrl(S.creds, id, 800);
+  }
+
+  function updateInfo() {
+    const t = S.queue[S.qi];
+    if (S.radio) { rack.setTrack(S.radio.name, 'Live radio', '', 'LIVE'); return; }
+    if (!t) return;
+    const info = Eng.ls && Eng.ls.transcode ? 'MP3 320 (transcoded)' : (t.suffix || '').toUpperCase();
+    rack.setTrack(t.title, t.artist, t.album, info);
+    rack.setMessage(Eng.cur === Eng.elN && S.corsBad[Eng.ls.host] ? 'NO AUDIO DATA · server blocks the spectrum (CORS)' : '');
+  }
+
+  function next(auto) {
+    if (S.radio) return;
+    if (S.qi + 1 < S.queue.length) { S.qi++; startCurrent(); }
+    else if (auto) { rack.setPlaying(false); syncPlayBtn(); }
+  }
+  function prev() {
+    if (S.radio) return;
+    if (Eng.pos() > 3000 || S.qi === 0) { if (Eng.cur) Eng.cur.currentTime = 0; return; }
+    S.qi--; startCurrent();
+  }
+  function toggle() {
+    if (!Eng.cur || !Eng.cur.getAttribute('src')) {
+      if (S.queue.length) startCurrent();
+      else toast('Pick something from Library first');
+      return;
+    }
+    Eng.ensureCtx();
+    if (Eng.cur.paused) Eng.cur.play().catch(() => {}); else Eng.cur.pause();
+  }
+  function seekBy(sec) { if (Eng.cur && !S.radio && isFinite(Eng.cur.duration)) Eng.cur.currentTime = clamp(Eng.cur.currentTime + sec, 0, Eng.cur.duration); }
+  function setVol(v) { S.vol = clamp(v, 0, 1); $('vol').value = S.vol; store.set('gng.vol', S.vol); Eng.applyVolume(); }
+  function syncPlayBtn() { const p = Eng.cur && !Eng.cur.paused; $('bPlay').innerHTML = p ? '&#9208;' : '&#9654;'; }
+
+  function updateSession() {
+    if (!('mediaSession' in navigator)) return;
+    const t = S.queue[S.qi];
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata(S.radio
+        ? { title: S.radio.name, artist: 'Live radio' }
+        : t ? { title: t.title, artist: t.artist, album: t.album } : {});
+    } catch (e) { /* unsupported fields */ }
+  }
+  if ('mediaSession' in navigator) {
+    const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) { /* unsupported */ } };
+    h('play', () => toggle()); h('pause', () => toggle());
+    h('previoustrack', prev); h('nexttrack', () => next(false));
+    h('seekto', (d) => { if (Eng.cur && d.seekTime != null) Eng.cur.currentTime = d.seekTime; });
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // library menu
+  // ---------------------------------------------------------------------------------------------
+  const TABS = [
+    ['Playlists', async (c) => (await Subsonic.playlists(c)).map((p) => ({
+      main: p.name, sub: `${p.songCount} songs${p.owner ? ' · ' + p.owner : ''}`,
+      go: () => openTracks(p.name, () => Subsonic.playlistTracks(c, p.id), p.name),
+    }))],
+    ['Albums', async (c) => albumItems(await Subsonic.albums(c))],
+    ['Recent', async (c) => albumItems(await Subsonic.albumList(c, 'recent'))],
+    ['Newest', async (c) => albumItems(await Subsonic.albumList(c, 'newest'))],
+    ['Frequent', async (c) => albumItems(await Subsonic.albumList(c, 'frequent'))],
+    ['Random', async (c) => albumItems(await Subsonic.albumList(c, 'random'))],
+    ['Artists', async (c) => (await Subsonic.artists(c)).map((a) => ({
+      main: a.name, sub: `${a.albumCount} albums`,
+      go: async () => pushView(a.name, async () => albumItems(await Subsonic.artistAlbums(c, a.id))),
+    }))],
+    ['Radio', async (c) => {
+      const r = await Subsonic.radios(c);
+      return r.length ? r.map((s) => ({ main: s.name, sub: 'live', go: () => { playRadio(s); closeMenu(); } }))
+                      : [{ msg: 'No internet radio stations are saved on this server.' }];
+    }],
+  ];
+
+  let views = [];       // stack of {title, load, items, tracks, source}
+  let curTab = 0;
+  const albumItems = (list) => list.map((a) => ({
+    main: a.name, sub: a.artist,
+    go: () => openTracks(a.name, () => Subsonic.albumTracks(S.creds, a.id), null),
+  }));
+
+  function openTracks(title, loader, source) {
+    pushView(title, async () => {
+      const tracks = await loader();
+      const v = views[views.length - 1];
+      v.tracks = tracks; v.source = source;
+      return tracks.map((t, i) => ({
+        num: i + 1, main: t.title, sub: t.artist,
+        go: () => { playQueue(tracks, i, source); },
+      }));
+    });
+  }
+
+  function pushView(title, load) { views.push({ title, load, items: null, tracks: null }); renderView(); }
+
+  async function renderView() {
+    const v = views[views.length - 1];
+    $('mTitle').textContent = v.title;
+    $('mBack').classList.toggle('hidden', views.length < 2);
+    $('actions').classList.add('hidden');
+    $('q').value = '';
+    const ul = $('list');
+    if (!v.items) {
+      ul.innerHTML = '<li class="msg">Loading…</li>';
+      try { v.items = await v.load(); }
+      catch (e) {
+        ul.innerHTML = '';
+        const li = document.createElement('li'); li.className = 'msg'; li.textContent = (e && e.message) || 'Could not load this list';
+        const b = document.createElement('button'); b.textContent = 'Retry'; b.onclick = () => { v.items = null; renderView(); };
+        li.append(b); ul.append(li); return;
+      }
+      if (views[views.length - 1] !== v) return;     // user navigated away while loading
+    }
+    $('actions').classList.toggle('hidden', !v.tracks || !v.tracks.length);
+    drawList(v.items, '');
+  }
+
+  function drawList(items, filter) {
+    const ul = $('list'); ul.innerHTML = '';
+    const f = filter.trim().toLowerCase();
+    let shown = 0;
+    const frag = document.createDocumentFragment();
+    for (const it of items) {
+      const li = document.createElement('li');
+      if (it.header) { li.className = 'hdr'; li.textContent = it.header; frag.append(li); continue; }
+      if (it.msg) { li.className = 'msg'; li.textContent = it.msg; frag.append(li); continue; }
+      if (f && !(`${it.main} ${it.sub || ''}`.toLowerCase().includes(f))) continue;
+      li.tabIndex = 0; li.setAttribute('role', 'button');
+      if (it.num != null) { const n = document.createElement('span'); n.className = 'num'; n.textContent = it.num; li.append(n); }
+      const m = document.createElement('span'); m.className = 'main'; m.textContent = it.main; li.append(m);
+      if (it.sub) { const s = document.createElement('span'); s.className = 'sub'; s.textContent = it.sub; li.append(s); }
+      const go = () => { try { const r = it.go(); if (r && r.catch) r.catch((e) => toast(e.message || 'Failed')); } catch (e) { toast(e.message || 'Failed'); } };
+      li.onclick = go; li.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+      frag.append(li); shown++;
+    }
+    ul.append(frag);
+    if (!shown && f) { const li = document.createElement('li'); li.className = 'msg'; li.textContent = 'No match here. Press Enter to search the whole library.'; ul.append(li); }
+  }
+
+  function buildTabs() {
+    const box = $('tabs'); box.innerHTML = '';
+    TABS.forEach(([name], i) => {
+      const b = document.createElement('button'); b.textContent = name; b.className = i === curTab ? 'on' : '';
+      b.onclick = () => selectTab(i); box.append(b);
+    });
+  }
+  function selectTab(i) {
+    curTab = i; buildTabs();
+    views = []; pushView(TABS[i][0], () => TABS[i][1](S.creds));
+  }
+
+  async function globalSearch(q) {
+    if (!q.trim()) return;
+    pushView(`Search: ${q.trim()}`, async () => {
+      const r = await Subsonic.searchAll(S.creds, q.trim());
+      const out = [];
+      if (r.songs.length) { out.push({ header: 'Songs' }); r.songs.forEach((t, i) => out.push({ main: t.title, sub: `${t.artist}${t.album ? ' · ' + t.album : ''}`, go: () => playQueue(r.songs, i, null) })); }
+      if (r.albums.length) { out.push({ header: 'Albums' }); out.push(...albumItems(r.albums)); }
+      if (r.artists.length) {
+        out.push({ header: 'Artists' });
+        r.artists.forEach((a) => out.push({ main: a.name, sub: `${a.albumCount} albums`, go: () => pushView(a.name, async () => albumItems(await Subsonic.artistAlbums(S.creds, a.id))) }));
+      }
+      return out.length ? out : [{ msg: 'Nothing found.' }];
+    });
+  }
+
+  function openMenu() { if (!S.creds) return; $('menu').classList.add('open'); if (!views.length) selectTab(curTab); }
+  function closeMenu() { $('menu').classList.remove('open'); }
+  const menuOpen = () => $('menu').classList.contains('open');
+
+  // ---------------------------------------------------------------------------------------------
+  // sign-in
+  // ---------------------------------------------------------------------------------------------
+  function showLogin(msg) {
+    $('login').classList.remove('hidden'); $('lErr').textContent = msg || '';
+    if (S.creds) $('lBase').value = S.creds.baseUrl;
+    $('lPass').value = ''; (($('lBase').value ? $('lUser') : $('lBase'))).focus();
+  }
+  function afterLogin() {
+    $('login').classList.add('hidden');
+    $('who').textContent = `${S.creds.user} @ ${hostOf(S.creds.baseUrl)}`;
+    views = []; buildTabs();
+  }
+
+  $('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.submitter || $('loginForm').querySelector('button.go'); btn.disabled = true; $('lErr').textContent = '';
+    try {
+      const c = Subsonic.makeCreds($('lBase').value, $('lUser').value, $('lPass').value);
+      await Subsonic.ping(c);
+      S.creds = c; store.set('gng.creds', c);
+      Eng.ensureCtx();                      // this click is the user gesture the browser needs for audio
+      $('lPass').value = ''; afterLogin(); openMenu();
+    } catch (err) {
+      $('lErr').textContent = (err && err.message) || 'Could not sign in';
+    } finally { btn.disabled = false; }
+  });
+
+  $('fOut').onclick = () => {
+    Eng.stop(); rack.setPlaying(false); syncPlayBtn(); S.queue = []; S.qi = -1; S.radio = null;
+    rack.setTrack('', '', '', ''); rack.setArt(null); rack.setSource(null);
+    S.creds = null; store.del('gng.creds'); views = []; closeMenu(); showLogin('');
+  };
+  $('fCors').onclick = () => { S.corsBad = {}; store.del('gng.corsBad'); toast('Will test the spectrum again on the next track'); };
+
+  // ---------------------------------------------------------------------------------------------
+  // controls
+  // ---------------------------------------------------------------------------------------------
+  const sel = $('skin');
+  GNG_SKINS.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = s.name; sel.append(o); });
+  sel.value = S.skin;
+  function applySkin(i) {
+    S.skin = (i + GNG_SKINS.length) % GNG_SKINS.length; sel.value = S.skin; store.set('gng.skin', S.skin);
+    rack.setSkin(S.skin);
+    const st = GNG_SKINS[S.skin];
+    const hex = (c) => '#' + (c & 0xFFFFFF).toString(16).padStart(6, '0');
+    document.documentElement.style.setProperty('--bg', hex(st.stage.background));
+    document.documentElement.style.setProperty('--fg', hex(st.stage.title));
+    document.documentElement.style.setProperty('--dim', hex(st.stage.status));
+    document.documentElement.style.setProperty('--accent', hex(st.palette.progress));
+  }
+  sel.onchange = () => applySkin(+sel.value);
+  applySkin(S.skin);
+
+  $('bMenu').onclick = () => (menuOpen() ? closeMenu() : openMenu());
+  $('mClose').onclick = closeMenu;
+  $('mBack').onclick = () => { if (views.length > 1) { views.pop(); renderView(); } };
+  $('bPlay').onclick = toggle; $('bNext').onclick = () => next(false); $('bPrev').onclick = prev;
+  $('vol').value = S.vol; $('vol').oninput = (e) => setVol(+e.target.value);
+  $('bFull').onclick = toggleFull;
+  $('aPlay').onclick = () => { const v = views[views.length - 1]; if (v && v.tracks) playQueue(v.tracks, 0, v.source); };
+  $('aShuffle').onclick = () => {
+    const v = views[views.length - 1]; if (!v || !v.tracks) return;
+    const t = v.tracks.slice();
+    for (let i = t.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [t[i], t[j]] = [t[j], t[i]]; }
+    playQueue(t, 0, v.source);
+  };
+  $('q').addEventListener('input', () => { const v = views[views.length - 1]; if (v && v.items) drawList(v.items, $('q').value); });
+  $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { globalSearch($('q').value); } });
+
+  function toggleFull() {
+    if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range';
+    if (e.key === 'Escape') { if (menuOpen()) closeMenu(); return; }
+    if (typing || !$('login').classList.contains('hidden')) return;
+    const k = e.key.toLowerCase();
+    if (e.key === ' ') { e.preventDefault(); toggle(); }
+    else if (e.key === 'ArrowRight') seekBy(10);
+    else if (e.key === 'ArrowLeft') seekBy(-10);
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setVol(S.vol + 0.05); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setVol(S.vol - 0.05); }
+    else if (k === 'n') next(false);
+    else if (k === 'p') prev();
+    else if (k === 'm') (menuOpen() ? closeMenu() : openMenu());
+    else if (k === 's') applySkin(S.skin + (e.shiftKey ? -1 : 1));
+    else if (k === 'f') toggleFull();
+  });
+
+  $('stage').addEventListener('click', (e) => {
+    const r = $('stage').getBoundingClientRect();
+    const f = rack.hitProgress(e.clientX - r.left, e.clientY - r.top);
+    if (f != null && Eng.cur && !S.radio && isFinite(Eng.cur.duration)) Eng.cur.currentTime = f * Eng.cur.duration;
+  });
+
+  // controls hide after a few idle seconds, like a player
+  let idleT = 0;
+  const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => { if (!menuOpen()) document.body.classList.add('idle'); }, 3500); };
+  ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, wake, { passive: true }));
+  wake();
+
+  window.addEventListener('resize', () => { rack.resize(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) rack.resize(); });
+
+  // ---------------------------------------------------------------------------------------------
+  // start
+  // ---------------------------------------------------------------------------------------------
+  rack.setTrack('', '', '', '');
+  rack.setMessage('');
+  rack.start();
+  if (S.creds) afterLogin(); else showLogin('');
+
+  // test hook (harmless in normal use)
+  window.__gng = { S, Eng, rack, playQueue, applySkin };
+})();
