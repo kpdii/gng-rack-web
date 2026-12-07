@@ -101,7 +101,7 @@
       const host = hostOf(probeUrl);
       this.ls = {
         urlFor, host, radio: !!opts.radio, transcode: false, played: false, probing: false,
-        mode: this.corsAllowed(host) ? 'cors' : 'plain',
+        mode: this.corsAllowed(host) || opts.radio ? 'cors' : 'plain',   // radio hosts are retried every time: a station's header can change
       };
       this.track = opts.track || null; this.scrobbled = false; this.nowSent = false;
       this.attempt(0);
@@ -129,8 +129,12 @@
       ls.played = true; S.errRun = 0;
       if (el === this.elN && ls.probing) {
         ls.probing = false;
-        S.corsBad[ls.host] = true; store.set('gng.corsBad', S.corsBad);
-        toast('Spectrum and meters are off for this server: it does not allow cross-origin audio. Use Retest after adding CORS headers.', 9000);
+        if (ls.radio) {
+          toast('This station plays, but it does not allow the spectrum. Stations choose that themselves; some others do allow it.', 9000);
+        } else {
+          S.corsBad[ls.host] = true; store.set('gng.corsBad', S.corsBad);
+          toast('Spectrum and meters are off for this server: it does not allow cross-origin audio. Use Retest after adding CORS headers.', 9000);
+        }
       }
       rack.setPlaying(true); syncPlayBtn(); updateInfo(); updateSession();
       if (!this.nowSent && this.track && !ls.radio && S.creds) { this.nowSent = true; Subsonic.scrobble(S.creds, this.track.id, false); }
@@ -215,7 +219,8 @@
     rack.setTrack(st.name, 'Live radio', '', 'LIVE');
     rack.setMessage('');
     rack.setArt(null);
-    Eng.play(() => st.streamUrl, { radio: true, track: null });
+    const url = location.protocol === 'https:' ? st.streamUrl.replace(/^http:\/\//i, 'https://') : st.streamUrl;   // an https page cannot play http audio in every browser
+    Eng.play(() => url, { radio: true, track: null });
     document.title = `${st.name} · G&G Rack`;
   }
 
@@ -231,7 +236,11 @@
 
   function updateInfo() {
     const t = S.queue[S.qi];
-    if (S.radio) { rack.setTrack(S.radio.name, 'Live radio', '', 'LIVE'); return; }
+    if (S.radio) {
+      rack.setTrack(S.radio.name, 'Live radio', '', 'LIVE');
+      rack.setMessage(Eng.cur === Eng.elN ? 'NO AUDIO DATA · this station blocks the spectrum (CORS)' : '');
+      return;
+    }
     if (!t) return;
     const info = Eng.ls && Eng.ls.transcode ? 'MP3 320 (transcoded)' : (t.suffix || '').toUpperCase();
     rack.setTrack(t.title, t.artist, t.album, info);

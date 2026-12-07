@@ -74,6 +74,14 @@ closes) and use Sign out when done. The page makes requests only to the server y
 | Resume of the last queue | no | yes |
 | Remote, media keys and voice | keyboard and media keys | Fire and Android TV remote |
 | Spectrum needs server CORS header | yes | no |
+| Spectrum on radio stations | only if the station allows it (CORS) | yes |
+
+## Radio and the spectrum
+
+The browser only lets a page analyze audio from another site if that site allows it (a CORS header). Navidrome
+behind your own proxy can be set up for this; internet radio stations decide for themselves. A station that does
+not allow it still plays, but the meters and spectrum stay flat and the display says so. KXT 91.7 allows it.
+Nothing on the page can work around a station that refuses.
 
 ## Tested
 
