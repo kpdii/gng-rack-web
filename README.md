@@ -16,6 +16,12 @@ Open the hosted page, or serve the files yourself:
 Sign in with your server address (https required, except localhost), username and password.
 The password is used once to make a login token and is not stored.
 
+## Install as an app
+
+Over https, the page can be installed: iPad Safari, Share, Add to Home Screen; Edge or Chrome on Windows, Install app.
+It opens full screen in its own window. Only the page files are cached for launching offline; your server, streams and
+cover art are never cached, and music still needs your server. On iOS, audio can pause when the screen locks.
+
 ## Keys
 
 Space play/pause, N/P next/previous, Left/Right seek 10 s, Up/Down volume, M library, S next skin
