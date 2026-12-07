@@ -1,26 +1,24 @@
 # G&G Rack, web version
 
-A browser music player with analog VU meters, a spectrum analyzer and ten display skins.
-It plays from your own Navidrome (or another Subsonic-compatible) server. This page contains no music
-and no server address: you sign in with your own server, username and password, and audio streams
-straight from your server to your browser.
+Browser player for Navidrome with the same meters, spectrum and ten skins as the Android TV app.
+No build step, no dependencies. Skins, drawing and analysis are ports of the Android sources.
 
-You need your own music server. Nothing here provides one.
+## Run
 
-## Use
+Serve this folder and open it in Brave or Chrome:
 
-Open the hosted page, or serve the files yourself:
-
+    cd web
     python -m http.server 8000      # then open http://localhost:8000
 
-Sign in with your server address (https required, except localhost), username and password.
+Opening index.html directly also works. Sign in with your server address (https), username and password.
 The password is used once to make a login token and is not stored.
 
-## Install as an app
+## Install as an app (PWA)
 
-Over https, the page can be installed: iPad Safari, Share, Add to Home Screen; Edge or Chrome on Windows, Install app.
-It opens full screen in its own window. Only the page files are cached for launching offline; your server, streams and
-cover art are never cached, and music still needs your server. On iOS, audio can pause when the screen locks.
+Served over https (or localhost), the page can be installed: iPad Safari, Share, Add to Home Screen; Edge or Chrome on Windows, Install app.
+It then opens full screen in its own window. `sw.js` caches only the page files (so it launches offline); your server,
+streams and cover art are never cached. Music still needs your server. On iOS, audio can pause when the screen locks.
+After an update, close and reopen the app once to pick up the new files.
 
 ## Keys
 
@@ -83,6 +81,8 @@ behind your own proxy can be set up for this; internet radio stations decide for
 not allow it still plays, but the meters and spectrum stay flat and the display says so. KXT 91.7 allows it.
 Nothing on the page can work around a station that refuses.
 
+If a browser plays a station but hands the page only silence (suspected on iPhone and iPad Safari), the display now says "NO AUDIO DATA" after about six seconds instead of sitting idle. Streamed music is unaffected.
+
 ## Tested
 
 A mock Subsonic server in headless Chrome (sign-in, browsing, playback, meters, spectrum, radio, all ten skins,
@@ -90,6 +90,3 @@ install and offline launch), and one real Navidrome server behind Caddy (sign-in
 by the owner). Not yet tested: other servers, Safari, iPad install, Windows install, audio when the iPad screen
 locks. Reports welcome.
 
-## License
-
-MIT, see LICENSE.

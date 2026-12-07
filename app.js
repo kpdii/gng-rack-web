@@ -103,7 +103,7 @@
         urlFor, host, radio: !!opts.radio, transcode: false, played: false, probing: false,
         mode: this.corsAllowed(host) || opts.radio ? 'cors' : 'plain',   // radio hosts are retried every time: a station's header can change
       };
-      this.track = opts.track || null; this.scrobbled = false; this.nowSent = false;
+      this.track = opts.track || null; this.scrobbled = false; this.nowSent = false; this.zeroSince = 0; this.silentMsg = false;
       this.attempt(0);
     },
 
@@ -174,11 +174,24 @@
     },
     stop() { for (const el of [this.elC, this.elN]) if (el) { el.pause(); el.removeAttribute('src'); el.load(); } this.cur = null; },
 
+    /** Radio only: some browsers (iOS Safari is suspected) play a live stream but hand the page all zeros. Say so instead of leaving a dead display. */
+    watchSilence(now) {
+      let peak = 0;
+      for (let i = 0; i < this.bufL.length; i += 8) peak = Math.max(peak, Math.abs(this.bufL[i]), Math.abs(this.bufR[i]));
+      if (peak > 0) { this.zeroSince = 0; if (this.silentMsg) { this.silentMsg = false; rack.setMessage(''); } return; }
+      if (!this.zeroSince) this.zeroSince = now;
+      if (!this.silentMsg && now - this.zeroSince > 6000) {
+        this.silentMsg = true;
+        rack.setMessage('NO AUDIO DATA · this browser plays the station but gives the page no audio to analyze');
+      }
+    },
+
     /** Analysis feed for the display: newest frame that is at least the output latency old. */
     provider(now) {
       const ok = this.ctx && this.cur === this.elC && !this.cur.paused && !this.cur.ended && this.ctx.state === 'running' && this.ls && this.ls.played;
       if (!ok) { this.ring.length = 0; return { live: false, frame: null }; }
       this.anL.getFloatTimeDomainData(this.bufL); this.anR.getFloatTimeDomainData(this.bufR);
+      if (this.ls.radio) this.watchSilence(now);
       const f = this.analyzer.analyze(this.bufL, this.bufR);
       this.ring.push({ t: now, f });
       const lat = clamp(((this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0)) * 1000, 20, 400);
