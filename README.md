@@ -27,27 +27,60 @@ cover art are never cached, and music still needs your server. On iOS, audio can
 Space play/pause, N/P next/previous, Left/Right seek 10 s, Up/Down volume, M library, S next skin
 (Shift+S previous), F full screen, Esc close library. Click the thin progress line to seek.
 
-## Spectrum needs one server header
+## Spectrum needs a CORS header
 
-The browser only lets the page read audio for the meters and spectrum if your server sends
-`Access-Control-Allow-Origin` on `/rest/stream` for the address you open this page from.
-Without it, playback and browsing still work and the display shows "NO AUDIO DATA".
+The page talks to your server directly, so your server has to allow it: it must send
+`Access-Control-Allow-Origin` for the address you open this page from. Without it, sign-in fails with
+"Cannot reach the server", and if only the audio stream lacks it, playback works but the meters and spectrum
+show "NO AUDIO DATA". Press "Retest spectrum" in the library after fixing it.
+Hosting a copy of these files on the same address as your server avoids all of this.
 
 Caddy example (replace the origin with the address of this page):
 
-    header /rest/* {
-        Access-Control-Allow-Origin "https://YOUR-PAGE-ADDRESS"
-        Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
-        Vary Origin
+    handle /rest/* {
+        header {
+            Access-Control-Allow-Origin "https://YOUR-PAGE-ADDRESS"
+            Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
+            Vary Origin
+        }
+        reverse_proxy 127.0.0.1:4533 {
+            header_down -Access-Control-Allow-Origin
+            header_down -Access-Control-Expose-Headers
+        }
     }
 
-Other reverse proxies need the equivalent headers. Then press "Retest spectrum" in the library.
-Hosting a copy of these files on the same address as your server avoids the header entirely.
+The `header_down` lines matter with Navidrome: it sends its own `Access-Control-Allow-Origin` and expose
+headers, and a response with two copies of that header is rejected by browsers. Strip Navidrome's copy
+when you add yours. Other reverse proxies need the equivalent. This was verified with one Navidrome behind
+Caddy, so treat the snippet as a starting point rather than a guarantee.
 
-## Not in this version
+## Sign-in and privacy
 
-Gapless playback (short gap between tracks), radio song titles, resume of the last queue.
-Tested against a mock server only so far; real-server reports welcome.
+Your password is used once to make a login token (the standard Subsonic token and salt) and is not stored.
+The server address, username, token and salt are saved in this browser so you stay signed in. Anyone who can
+read this browser's storage could use that token against your server until your password changes, and the token
+also appears in the stream and cover URLs the page requests, so it can show up in your server logs.
+On a shared computer, untick "Keep me signed in on this device" at sign-in (the sign-in then ends when the tab
+closes) and use Sign out when done. The page makes requests only to the server you enter.
+
+## Web compared with the TV app
+
+| | Web | Android TV |
+|---|---|---|
+| Meters, spectrum, ten skins | yes | yes |
+| Library, playlists, radio, scrobbling | yes | yes |
+| Gapless playback | no | yes |
+| Radio song titles | no | yes |
+| Resume of the last queue | no | yes |
+| Remote, media keys and voice | keyboard and media keys | Fire and Android TV remote |
+| Spectrum needs server CORS header | yes | no |
+
+## Tested
+
+A mock Subsonic server in headless Chrome (sign-in, browsing, playback, meters, spectrum, radio, all ten skins,
+install and offline launch), and one real Navidrome server behind Caddy (sign-in, playback and spectrum, confirmed
+by the owner). Not yet tested: other servers, Safari, iPad install, Windows install, audio when the iPad screen
+locks. Reports welcome.
 
 ## License
 

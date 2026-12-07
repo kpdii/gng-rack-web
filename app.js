@@ -8,12 +8,18 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked: fine */ } },
     del(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } },
   };
+  // Sign-in kept for this browser tab only (when "Keep me signed in" is off).
+  const sess = {
+    get(k, d) { try { const v = sessionStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } },
+    del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* ignore */ } },
+  };
 
   // ---------------------------------------------------------------------------------------------
   // state
   // ---------------------------------------------------------------------------------------------
   const S = {
-    creds: store.get('gng.creds', null),
+    creds: store.get('gng.creds', null) || sess.get('gng.creds', null),
     queue: [], qi: -1, source: null, radio: null,
     vol: store.get('gng.vol', 0.9),
     skin: Math.min(store.get('gng.skin', 0), GNG_SKINS.length - 1),
@@ -411,7 +417,9 @@
     try {
       const c = Subsonic.makeCreds($('lBase').value, $('lUser').value, $('lPass').value);
       await Subsonic.ping(c);
-      S.creds = c; store.set('gng.creds', c);
+      S.creds = c;
+      if ($('lRemember').checked) { store.set('gng.creds', c); sess.del('gng.creds'); }
+      else { sess.set('gng.creds', c); store.del('gng.creds'); }
       Eng.ensureCtx();                      // this click is the user gesture the browser needs for audio
       $('lPass').value = ''; afterLogin(); openMenu();
     } catch (err) {
@@ -422,7 +430,7 @@
   $('fOut').onclick = () => {
     Eng.stop(); rack.setPlaying(false); syncPlayBtn(); S.queue = []; S.qi = -1; S.radio = null;
     rack.setTrack('', '', '', ''); rack.setArt(null); rack.setSource(null);
-    S.creds = null; store.del('gng.creds'); views = []; closeMenu(); showLogin('');
+    S.creds = null; store.del('gng.creds'); sess.del('gng.creds'); views = []; closeMenu(); showLogin('');
   };
   $('fCors').onclick = () => { S.corsBad = {}; store.del('gng.corsBad'); toast('Will test the spectrum again on the next track'); };
 

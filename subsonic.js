@@ -40,8 +40,6 @@ class SubsonicError extends Error {}
 const Subsonic = (() => {
   const API_VERSION = '1.16.1';
   const CLIENT = 'gng-web';
-  let jsonpMode = false;       // set after a cross-origin fetch is refused; JSONP needs no CORS headers
-  let jsonpSeq = 0;
 
   function randomSalt() {
     const b = new Uint8Array(8);
@@ -74,36 +72,18 @@ const Subsonic = (() => {
     return `${c.baseUrl}/rest/${endpoint}.view?${q}`;
   }
 
-  function jsonp(u) {
-    return new Promise((resolve, reject) => {
-      const cb = `__gng_cb${++jsonpSeq}`;
-      const s = document.createElement('script');
-      const done = () => { delete window[cb]; s.remove(); clearTimeout(timer); };
-      const timer = setTimeout(() => { done(); reject(new SubsonicError('Cannot reach the server')); }, 20000);
-      window[cb] = (data) => { done(); resolve(data); };
-      s.onerror = () => { done(); reject(new SubsonicError('Cannot reach the server')); };
-      s.src = u.replace('f=json', 'f=jsonp') + '&callback=' + cb;
-      document.head.appendChild(s);
-    });
-  }
-
   async function getJson(c, endpoint, extra = {}) {
     const u = url(c, endpoint, extra);
     let body;
-    if (!jsonpMode) {
-      try {
-        const r = await fetch(u, { cache: 'no-store' });
-        if (!r.ok) throw new SubsonicError(`Server answered HTTP ${r.status}`);
-        body = await r.json();
-      } catch (e) {
-        if (e instanceof SubsonicError) throw e;
-        if (e instanceof SyntaxError) throw new SubsonicError('Unexpected server response (is this a Navidrome/Subsonic server?)');
-        // fetch refused (no CORS headers or unreachable): try JSONP once and keep using it if it works
-        body = await jsonp(u);
-        jsonpMode = true;
-      }
-    } else {
-      body = await jsonp(u);
+    try {
+      const r = await fetch(u, { cache: 'no-store' });
+      if (!r.ok) throw new SubsonicError(`Server answered HTTP ${r.status}`);
+      body = await r.json();
+    } catch (e) {
+      if (e instanceof SubsonicError) throw e;
+      if (e instanceof SyntaxError) throw new SubsonicError('Unexpected server response (is this a Navidrome/Subsonic server?)');
+      // A refused cross-origin request looks the same as an unreachable server to the page.
+      throw new SubsonicError('Cannot reach the server. Check the address, and that the server allows this page (CORS, see the README).');
     }
     const resp = body && body['subsonic-response'];
     if (!resp) throw new SubsonicError('Unexpected server response (is this a Navidrome/Subsonic server?)');

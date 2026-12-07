@@ -62,6 +62,8 @@
   #login form { width:min(400px,92vw); padding:22px; border-radius:12px; background:#0b1017; border:1px solid var(--line); display:flex; flex-direction:column; gap:12px; }
   #login h1 { margin:0 0 2px; font-size:19px; font-weight:500; }
   #login label { display:flex; flex-direction:column; gap:5px; color:var(--dim); font-size:12px; }
+  #login label.chk { flex-direction:row; align-items:center; gap:8px; }
+  #login label.chk input { width:auto; }
   #login .err { color:#ff8a7a; min-height:1.3em; font-size:13px; }
   #login .note { color:var(--dim); font-size:12px; }
   #login button.go { background:var(--accent); color:#04101a; font-weight:500; border:0; padding:10px; }
@@ -105,9 +107,10 @@
     <label>Server address<input id="lBase" type="text" inputmode="url" placeholder="https://music.example.com" autocomplete="url" required></label>
     <label>Username<input id="lUser" type="text" autocomplete="username" required></label>
     <label>Password<input id="lPass" type="password" autocomplete="current-password" required></label>
+    <label class="chk"><input id="lRemember" type="checkbox" checked> Keep me signed in on this device</label>
     <div class="err" id="lErr" role="alert"></div>
     <button class="go" type="submit">Sign in</button>
-    <div class="note">The password is used once to create a login token and is not stored. The token stays in this browser only.</div>
+    <div class="note">The password is used once to create a login token and is not stored. The token is kept in this browser only; untick the box on a shared computer, and use Sign out when done.</div>
   </form>
 </div>
 
