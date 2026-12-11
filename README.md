@@ -30,14 +30,16 @@ Space play/pause, N/P next/previous, Left/Right seek 10 s, Up/Down volume, M lib
 The page talks to your server directly, so your server has to allow it: it must send
 `Access-Control-Allow-Origin` for the address you open this page from. Without it, sign-in fails with
 "Cannot reach the server", and if only the audio stream lacks it, playback works but the meters and spectrum
-show "NO AUDIO DATA". Press "Retest spectrum" in the library after fixing it.
+show "NO AUDIO DATA". Reload the page after fixing it.
 Hosting a copy of these files on the same address as your server avoids all of this.
 
-Caddy example (replace the origin with the address of this page):
+Caddy example. Use `"*"` to work from any address, including a copy opened straight from a file (its origin is
+`null`) or from localhost. This is safe here because Navidrome checks the username and password on every request
+and the page sends no cookies. To allow one site only, put its address in place of `"*"`:
 
     handle /rest/* {
         header {
-            Access-Control-Allow-Origin "https://YOUR-PAGE-ADDRESS"
+            Access-Control-Allow-Origin "*"
             Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
             Vary Origin
         }
