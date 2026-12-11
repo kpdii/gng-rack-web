@@ -106,6 +106,7 @@
   <ul id="list"></ul>
   <footer>
     <span id="who" class="grow"></span>
+    <span id="ver" style="color:var(--dim);font-size:12px"></span>
     <button id="fOut">Sign out</button>
   </footer>
 </aside>
@@ -125,10 +126,11 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="skins.js"></script>
-<script src="subsonic.js"></script>
-<script src="rack.js"></script>
-<script src="app.js"></script>
+<script>window.GNG_WEB_VERSION="2026.12.11.1";</script>
+<script src="skins.js?v=2026.12.11.1"></script>
+<script src="subsonic.js?v=2026.12.11.1"></script>
+<script src="rack.js?v=2026.12.11.1"></script>
+<script src="app.js?v=2026.12.11.1"></script>
 <script>
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

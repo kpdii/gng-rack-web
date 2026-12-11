@@ -94,3 +94,9 @@ install and offline launch), and one real Navidrome server behind Caddy (sign-in
 by the owner). Not yet tested: other servers, Safari, iPad install, Windows install, audio when the iPad screen
 locks. Reports welcome.
 
+
+## Updating the page (maintainers)
+
+The build number appears in the Library footer. When you change any page file, set the same new value in three places:
+`GNG_WEB_VERSION` and the `?v=` tags in `index.html`, and `CACHE` in `sw.js`. This makes sure browsers and installed copies
+pick up the update with an ordinary reload.

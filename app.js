@@ -439,6 +439,7 @@
   function afterLogin() {
     $('login').classList.add('hidden');
     $('who').textContent = `${S.creds.user} @ ${hostOf(S.creds.baseUrl)}`;
+    $('ver').textContent = 'v' + (window.GNG_WEB_VERSION || '?');
     views = []; buildTabs();
   }
 
