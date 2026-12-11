@@ -1,7 +1,7 @@
 // G&G Rack service worker: caches the app shell only.
 // Network first so updates arrive; cache is the fallback when offline.
 // Cross-origin requests (your Navidrome server, streams, cover art) are never touched.
-const CACHE = 'gng-rack-shell-2026.12.11.1';
+const CACHE = 'gng-rack-shell-2026.12.11.2';
 const SHELL = ['./', 'index.html', 'app.js', 'rack.js', 'skins.js', 'subsonic.js',
   'logo.png', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 

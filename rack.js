@@ -214,7 +214,7 @@ class Rack {
       this.rightRect = { l: w - pl - pw, t: pt, r: w - pl, b: pt + ph };
     }
     if (this.portrait) {
-      // upright phone: art on top, the two meters side by side under it, then the text and a tall spectrum
+      // upright phone: the two meters side by side on top, art under them (ladder skins keep art between two tall panels), then the text and a tall spectrum
       const as = Math.round(w * (sk.ladder ? 0.30 : 0.46)), at = Math.round(h * 0.105);
       this.artRect = { l: Math.round(w / 2 - as / 2), t: at, r: Math.round(w / 2 + as / 2), b: at + as };
       if (sk.ladder) {
@@ -223,10 +223,13 @@ class Rack {
         this.rightRect = { l: w - pl - pw, t: at, r: w - pl, b: at + ph };
         this.meterBottom = at + ph;
       } else {
-        const mw = Math.round(w * 0.47), mh = Math.round(Math.min(mw / HOUSING_ASPECT, h * 0.2)), mt = this.artRect.b + Math.round(h * 0.03), gap = Math.round(w * 0.02);
+        const mw = Math.round(w * 0.47), mh = Math.round(Math.min(mw / HOUSING_ASPECT, h * 0.2)), mt = Math.round(h * 0.125), gap = Math.round(w * 0.02);
         this.leftRect = { l: gap, t: mt, r: gap + mw, b: mt + mh };
         this.rightRect = { l: w - gap - mw, t: mt, r: w - gap, b: mt + mh };
         this.meterBottom = mt + mh;
+        // meters first, album art centred under them
+        const at2 = this.meterBottom + Math.round(h * 0.03);
+        this.artRect = { l: Math.round(w / 2 - as / 2), t: at2, r: Math.round(w / 2 + as / 2), b: at2 + as };
         this.meterH = mh;
       }
     }
