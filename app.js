@@ -23,7 +23,7 @@
     queue: [], qi: -1, source: null, radio: null,
     vol: store.get('gng.vol', 0.9),
     skin: Math.min(store.get('gng.skin', 0), GNG_SKINS.length - 1),
-    corsBad: store.get('gng.corsBad', {}),     // host -> true when cross-origin audio reads are refused
+    corsBad: {},     // host -> true when cross-origin audio reads are refused; kept for this page load only, so a fixed server works after a reload
     errRun: 0,
   };
 
@@ -132,8 +132,8 @@
         if (ls.radio) {
           toast('This station plays, but it does not allow the spectrum. Stations choose that themselves; some others do allow it.', 9000);
         } else {
-          S.corsBad[ls.host] = true; store.set('gng.corsBad', S.corsBad);
-          toast('Spectrum and meters are off for this server: it does not allow cross-origin audio. Use Retest after adding CORS headers.', 9000);
+          S.corsBad[ls.host] = true;
+          toast('Spectrum and meters are off for this server: it does not allow cross-origin audio. Reload the page after fixing the server.', 9000);
         }
       }
       rack.setPlaying(true); syncPlayBtn(); updateInfo(); updateSession();
@@ -454,6 +454,7 @@
     rack.setTrack('', '', '', ''); rack.setArt(null); rack.setSource(null);
     S.creds = null; store.del('gng.creds'); sess.del('gng.creds'); views = []; closeMenu(); showLogin('');
   };
+  store.del('gng.corsBad');
   $('fCors').onclick = () => { S.corsBad = {}; store.del('gng.corsBad'); toast('Will test the spectrum again on the next track'); };
 
   // ---------------------------------------------------------------------------------------------
