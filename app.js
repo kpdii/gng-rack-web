@@ -25,6 +25,8 @@
     skin: Math.min(store.get('gng.skin', 0), GNG_SKINS.length - 1),
     corsBad: {},     // host -> true when cross-origin audio reads are refused; kept for this page load only, so a fixed server works after a reload
     errRun: 0,
+    shuffle: store.get('gng.shuffle', false),
+    repeat: store.get('gng.repeat', 'off'),     // off, all or one
   };
 
   const rack = new Rack($('stage'));
@@ -207,8 +209,10 @@
   // ---------------------------------------------------------------------------------------------
   // queue and transport
   // ---------------------------------------------------------------------------------------------
+  const shuffled = (list) => { const t = list.slice(); for (let i = t.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [t[i], t[j]] = [t[j], t[i]]; } return t; };
   function playQueue(tracks, index, source) {
     if (!tracks.length) return;
+    if (S.shuffle && tracks.length > 1) { const first = tracks[index]; tracks = [first, ...shuffled(tracks.filter((_, i) => i !== index))]; index = 0; }
     S.queue = tracks; S.qi = index; S.source = source || null; S.radio = null;
     startCurrent();
   }
@@ -262,7 +266,9 @@
 
   function next(auto) {
     if (S.radio) return;
+    if (auto && S.repeat === 'one' && S.queue[S.qi]) { startCurrent(); return; }
     if (S.qi + 1 < S.queue.length) { S.qi++; startCurrent(); }
+    else if (S.repeat === 'all' && S.queue.length) { S.qi = 0; startCurrent(); }
     else if (auto) { rack.setPlaying(false); syncPlayBtn(); }
   }
   function prev() {
@@ -316,6 +322,9 @@
       main: a.name, sub: `${a.albumCount} albums`,
       go: async () => pushView(a.name, async () => albumItems(await Subsonic.artistAlbums(c, a.id))),
     }))],
+    ['Queue', async () => S.queue.length
+      ? S.queue.map((t, i) => ({ num: i + 1, main: t.title, sub: i === S.qi ? 'playing now' : t.artist, go: () => { S.qi = i; S.radio = null; startCurrent(); closeMenu(); } }))
+      : [{ msg: S.radio ? 'Radio is playing, so there is no queue.' : 'The queue is empty. Pick something from Playlists or Albums.' }]],
     ['Radio', async (c) => {
       const r = await Subsonic.radios(c);
       return r.length ? r.map((s) => ({ main: s.name, sub: 'live', go: () => { playRadio(s); closeMenu(); } }))
@@ -455,7 +464,7 @@
     S.creds = null; store.del('gng.creds'); sess.del('gng.creds'); views = []; closeMenu(); showLogin('');
   };
   store.del('gng.corsBad');
-  $('fCors').onclick = () => { S.corsBad = {}; store.del('gng.corsBad'); toast('Will test the spectrum again on the next track'); };
+  store.del('gng.corsBad');   // flag saved by older versions
 
   // ---------------------------------------------------------------------------------------------
   // controls
@@ -483,11 +492,27 @@
   $('vol').value = S.vol; $('vol').oninput = (e) => setVol(+e.target.value);
   $('bFull').onclick = toggleFull;
   $('aPlay').onclick = () => { const v = views[views.length - 1]; if (v && v.tracks) playQueue(v.tracks, 0, v.source); };
+  function syncModes() {
+    $('bShuf').classList.toggle('on', S.shuffle);
+    $('bRep').classList.toggle('on', S.repeat !== 'off');
+    $('bRep').innerHTML = S.repeat === 'one' ? '&#128258;' : '&#128257;';
+    $('bShuf').title = S.shuffle ? 'Shuffle is on (H)' : 'Shuffle is off (H)';
+    $('bRep').title = 'Repeat: ' + S.repeat + ' (R)';
+  }
+  function setShuffle(on) {
+    S.shuffle = on; store.set('gng.shuffle', on); syncModes();
+    if (on && S.queue.length > 1 && !S.radio) {      // shuffle what is left after the current track
+      const cur = S.queue.slice(0, S.qi + 1), rest = S.queue.slice(S.qi + 1);
+      S.queue = [...cur, ...shuffled(rest)];
+    }
+  }
+  function cycleRepeat() { S.repeat = S.repeat === 'off' ? 'all' : S.repeat === 'all' ? 'one' : 'off'; store.set('gng.repeat', S.repeat); syncModes(); toast('Repeat: ' + S.repeat); }
+  $('bShuf').onclick = () => setShuffle(!S.shuffle);
+  $('bRep').onclick = cycleRepeat;
+  syncModes();
   $('aShuffle').onclick = () => {
     const v = views[views.length - 1]; if (!v || !v.tracks) return;
-    const t = v.tracks.slice();
-    for (let i = t.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [t[i], t[j]] = [t[j], t[i]]; }
-    playQueue(t, 0, v.source);
+    setShuffle(true); playQueue(v.tracks, Math.floor(Math.random() * v.tracks.length), v.source);
   };
   $('q').addEventListener('input', () => { const v = views[views.length - 1]; if (v && v.items) drawList(v.items, $('q').value); });
   $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { globalSearch($('q').value); } });
@@ -507,6 +532,8 @@
     else if (e.key === 'ArrowLeft') seekBy(-10);
     else if (e.key === 'ArrowUp') { e.preventDefault(); setVol(S.vol + 0.05); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); setVol(S.vol - 0.05); }
+    else if (k === 'h') setShuffle(!S.shuffle);
+    else if (k === 'r') cycleRepeat();
     else if (k === 'n') next(false);
     else if (k === 'p') prev();
     else if (k === 'm') (menuOpen() ? closeMenu() : openMenu());

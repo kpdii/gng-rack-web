@@ -29,6 +29,14 @@
   #bar { position:fixed; top:10px; left:10px; display:flex; gap:6px; align-items:center; padding:6px; border-radius:10px;
     background:rgba(5,8,12,.78); border:1px solid var(--line); transition:opacity .25s; z-index:5; }
   body.idle #bar { opacity:0; pointer-events:none; }
+  @media (max-width:640px) {
+    #bar { right:10px; flex-wrap:wrap; justify-content:center; }
+    #bar button.on { background:var(--accent); color:#04101a; border-color:transparent; }
+  #bar .sep { display:none; }
+    #bar input[type=range] { width:110px; }
+    #bar select { max-width:150px; }
+  }
+  @media (hover:none) { #bar input[type=range] { display:none; } }   /* phones and tablets use the hardware volume keys */
   #bar input[type=range] { width:90px; accent-color:var(--accent); }
   #bar .sep { width:1px; height:20px; background:var(--line); margin:0 2px; }
 
@@ -78,6 +86,8 @@
   <button id="bPrev" title="Previous (P)" aria-label="Previous">&#9198;</button>
   <button id="bPlay" title="Play / pause (Space)" aria-label="Play or pause">&#9654;</button>
   <button id="bNext" title="Next (N)" aria-label="Next">&#9197;</button>
+  <button id="bShuf" title="Shuffle (H)" aria-label="Shuffle">&#128256;</button>
+  <button id="bRep" title="Repeat (R)" aria-label="Repeat">&#128257;</button>
   <input id="vol" type="range" min="0" max="1" step="0.01" value="0.9" title="Volume (Up / Down)" aria-label="Volume">
   <span class="sep"></span>
   <select id="skin" title="Skin (S)" aria-label="Skin"></select>
@@ -96,7 +106,6 @@
   <ul id="list"></ul>
   <footer>
     <span id="who" class="grow"></span>
-    <button id="fCors" title="Check again whether the server allows the spectrum">Retest spectrum</button>
     <button id="fOut">Sign out</button>
   </footer>
 </aside>

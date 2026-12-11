@@ -189,15 +189,18 @@ class Rack {
     this.cw = Math.max(2, Math.round(this.cv.clientWidth * this.dpr));
     this.ch = Math.max(2, Math.round(this.cv.clientHeight * this.dpr));
     this.cv.width = this.cw; this.cv.height = this.ch;
-    this.w = Math.min(this.cw, Math.floor((this.ch * 16) / 9));
-    this.h = Math.floor((this.w * 9) / 16);
+    // landscape keeps the 16:9 stage; a tall screen (phone held upright) gets a taller stage so the spectrum and art use the height
+    this.portrait = this.cw / this.ch < 0.8;
+    this.w = this.portrait ? this.cw : Math.min(this.cw, Math.floor((this.ch * 16) / 9));
+    this.h = this.portrait ? Math.min(this.ch, Math.floor(this.w * 1.8)) : Math.floor((this.w * 9) / 16);
+    this.u = Math.min(this.h, (this.w * 9) / 16);   // type and line sizes scale from the 16:9 equivalent
     this.ox = Math.floor((this.cw - this.w) / 2); this.oy = Math.floor((this.ch - this.h) / 2);
     this.layout();
   }
 
   layout() {
     const w = this.w, h = this.h, st = this.skinDef.stage, sk = this.skinDef.meter;
-    const artSize = h * st.artFraction;
+    const u = this.u, artSize = this.portrait ? Math.min(h * st.artFraction, w * 0.34) : h * st.artFraction;
     const artTop = h * (0.085 + 0.425 / 2) - artSize / 2;
     this.artRect = { l: w / 2 - artSize / 2, t: artTop, r: w / 2 + artSize / 2, b: artTop + artSize };
     const housW = w * 0.315, housH = Math.min(housW / HOUSING_ASPECT, h * 0.36);
@@ -210,12 +213,31 @@ class Rack {
       this.leftRect = { l: pl, t: pt, r: pl + pw, b: pt + ph };
       this.rightRect = { l: w - pl - pw, t: pt, r: w - pl, b: pt + ph };
     }
+    if (this.portrait) {
+      // upright phone: art on top, the two meters side by side under it, then the text and a tall spectrum
+      const as = Math.round(w * (sk.ladder ? 0.30 : 0.46)), at = Math.round(h * 0.105);
+      this.artRect = { l: Math.round(w / 2 - as / 2), t: at, r: Math.round(w / 2 + as / 2), b: at + as };
+      if (sk.ladder) {
+        const pw = Math.round(w * 0.32), ph = Math.round(as * 1.05), pl = Math.round(w * 0.02);
+        this.leftRect = { l: pl, t: at, r: pl + pw, b: at + ph };
+        this.rightRect = { l: w - pl - pw, t: at, r: w - pl, b: at + ph };
+        this.meterBottom = at + ph;
+      } else {
+        const mw = Math.round(w * 0.47), mh = Math.round(Math.min(mw / HOUSING_ASPECT, h * 0.2)), mt = this.artRect.b + Math.round(h * 0.03), gap = Math.round(w * 0.02);
+        this.leftRect = { l: gap, t: mt, r: gap + mw, b: mt + mh };
+        this.rightRect = { l: w - gap - mw, t: mt, r: w - gap, b: mt + mh };
+        this.meterBottom = mt + mh;
+        this.meterH = mh;
+      }
+    }
     this.spec = { l: w * 0.06, t: h * st.spectrumTop, r: w * 0.94, b: h * 0.935 };
-    this.sz = { title: h * 0.056, artist: h * 0.042, album: h * 0.034, small: h * 0.024, letter: housH * 0.085 };
-    this.titleY = this.artRect.b + h * 0.056;
-    this.artistY = this.titleY + h * 0.050;
-    this.albumY = this.artistY + h * 0.040;
-    this.messageY = this.albumY + h * 0.045;
+    this.sz = { title: u * 0.056 * (this.portrait ? 1.5 : 1), artist: u * 0.042 * (this.portrait ? 1.5 : 1), album: u * 0.034 * (this.portrait ? 1.5 : 1), small: u * 0.024 * (this.portrait ? 1.6 : 1), letter: (this.portrait && this.meterH ? this.meterH : housH) * 0.085 };
+    const k = this.portrait ? 1.5 : 1;
+    this.titleY = (this.portrait ? Math.max(this.artRect.b, this.meterBottom) + h * 0.015 : this.artRect.b) + u * 0.056 * k;
+    this.artistY = this.titleY + u * 0.050 * k;
+    this.albumY = this.artistY + u * 0.040 * k;
+    this.messageY = this.albumY + u * 0.045 * k;
+    if (this.portrait) this.spec.t = Math.max(this.spec.t, this.albumY + h * 0.07);
     this.capH = Math.max(2, h * 0.0026);
     const led = this.skinDef.palette.led;
     this.bandColors = led ? Array.from({ length: BANDS }, (_, i) => this.rampColor(led, i / (BANDS - 1))) : [];
@@ -249,7 +271,7 @@ class Rack {
   }
 
   layoutText() {
-    const maxW = this.w * 0.46;
+    const maxW = this.w * (this.portrait ? 0.9 : 0.46);
     if (maxW <= 0) return;
     this.titleDraw = this.ellipsize(this.title, this.font(500, this.sz.title), maxW);
     this.artistDraw = this.ellipsize(this.artist, this.font(400, this.sz.artist), maxW);

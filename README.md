@@ -10,7 +10,7 @@ Serve this folder and open it in Brave or Chrome:
     cd web
     python -m http.server 8000      # then open http://localhost:8000
 
-Opening index.html directly also works. Sign in with your server address (https), username and password.
+Opening index.html directly also works once the server allows any origin (see below). Sign in with your server address (https), username and password.
 The password is used once to make a login token and is not stored.
 
 ## Install as an app (PWA)
@@ -22,7 +22,7 @@ After an update, close and reopen the app once to pick up the new files.
 
 ## Keys
 
-Space play/pause, N/P next/previous, Left/Right seek 10 s, Up/Down volume, M library, S next skin
+Space play/pause, N/P next/previous, Left/Right seek 10 s, Up/Down volume, M library, H shuffle, R repeat, S next skin
 (Shift+S previous), F full screen, Esc close library. Click the thin progress line to seek.
 
 ## Spectrum needs a CORS header
@@ -68,6 +68,8 @@ closes) and use Sign out when done. The page makes requests only to the server y
 | | Web | Android TV |
 |---|---|---|
 | Meters, spectrum, ten skins | yes | yes |
+| Upright phone layout | yes | not applicable |
+| Queue view, Shuffle, Repeat | yes (queue is view and jump only) | yes (queue also reorders and removes) |
 | Library, playlists, radio, scrobbling | yes | yes |
 | Gapless playback | no | yes |
 | Radio song titles | no | yes |
