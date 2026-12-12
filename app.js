@@ -295,7 +295,7 @@
   }
   function seekBy(sec) { if (Eng.cur && !S.radio && isFinite(Eng.cur.duration)) Eng.cur.currentTime = clamp(Eng.cur.currentTime + sec, 0, Eng.cur.duration); }
   function setVol(v) { S.vol = clamp(v, 0, 1); $('vol').value = S.vol; store.set('gng.vol', S.vol); Eng.applyVolume(); }
-  function syncPlayBtn() { const p = Eng.cur && !Eng.cur.paused; $('bPlay').innerHTML = p ? '&#9208;' : '&#9654;'; }
+  function syncPlayBtn() { const p = Eng.cur && !Eng.cur.paused; $('bPlay').innerHTML = $('dPlay').innerHTML = p ? '&#9208;' : '&#9654;'; }
 
   function updateSession() {
     if (!('mediaSession' in navigator)) return;
@@ -497,7 +497,7 @@
   $('bMenu').onclick = () => (menuOpen() ? closeMenu() : openMenu());
   $('mClose').onclick = closeMenu;
   $('mBack').onclick = () => { if (views.length > 1) { views.pop(); renderView(); } };
-  $('bPlay').onclick = toggle; $('bNext').onclick = () => next(false); $('bPrev').onclick = prev;
+  $('bPlay').onclick = $('dPlay').onclick = toggle; $('bNext').onclick = $('dNext').onclick = () => next(false); $('bPrev').onclick = $('dPrev').onclick = prev;
   $('vol').value = S.vol; $('vol').oninput = (e) => setVol(+e.target.value);
   $('bFull').onclick = toggleFull;
   $('aPlay').onclick = () => { const v = views[views.length - 1]; if (v && v.tracks) playQueue(v.tracks, 0, v.source); };
