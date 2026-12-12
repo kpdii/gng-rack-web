@@ -73,7 +73,7 @@ closes) and use Sign out when done. The page makes requests only to the server y
 | Library, playlists, radio, scrobbling | yes | yes |
 | Gapless playback | no | yes |
 | Radio song titles | no | yes |
-| Resume of the last queue | no | yes |
+| Resume of the last queue | yes (queue and position, comes back paused; Play with an empty queue starts random songs) | yes |
 | Remote, media keys and voice | keyboard and media keys | Fire and Android TV remote |
 | Spectrum needs server CORS header | yes | no |
 | Spectrum on radio stations | only if the station allows it (CORS) | yes |

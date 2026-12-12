@@ -170,6 +170,11 @@
 
     onTime(el) {
       if (el !== this.cur) return;
+      if (S.resumePos != null && isFinite(el.duration) && el.duration > 0) {
+        try { el.currentTime = Math.min(S.resumePos, el.duration - 1); } catch (e) { /* ignore */ }
+        S.resumePos = null;
+      }
+      saveLast(false);
       const dur = this.duration();
       if (!this.scrobbled && this.track && !this.ls.radio && S.creds && dur > 30 && el.currentTime >= Math.min(dur * 0.5, 240)) {
         this.scrobbled = true; Subsonic.scrobble(S.creds, this.track.id, true);
@@ -225,9 +230,47 @@
     startCurrent();
   }
 
-  function startCurrent() {
+  // ---- remember where we were: queue and position are kept in this browser and come back paused --------------
+  let lastSaved = 0;
+  function saveLast(force) {
+    const now = Date.now();
+    if (!force && now - lastSaved < 4000) return;
+    if (S.radio || !S.queue.length || S.qi < 0) return;
+    lastSaved = now;
+    const from = Math.max(0, S.qi - 20), to = Math.min(S.queue.length, from + 300), cur = S.queue[S.qi];
+    const pos = Eng.cur && !Eng.cur.paused || (Eng.cur && Eng.cur.currentTime > 0) ? Eng.cur.currentTime : (S.resumePos || 0);
+    store.set('gng.last', {
+      user: S.creds && S.creds.user, host: S.creds && S.creds.baseUrl, source: S.source, qi: S.qi - from, pos: Math.max(0, pos || 0),
+      queue: S.queue.slice(from, to).map((t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, coverArt: t.coverArt, suffix: t.suffix, albumId: t.albumId, duration: t.duration, gainDb: t.gainDb })),
+      id: cur && cur.id,
+    });
+  }
+  function restoreLast() {
+    if (S.queue.length || S.radio || !S.creds) return;
+    const l = store.get('gng.last', null);
+    if (!l || !Array.isArray(l.queue) || !l.queue[l.qi]) return;
+    if (l.host !== S.creds.baseUrl || l.user !== S.creds.user) return;
+    S.queue = l.queue; S.qi = l.qi; S.source = l.source || null; S.resumePos = l.pos > 5 ? l.pos : null;
+    const t = S.queue[S.qi];
+    rack.setSource(S.source);
+    rack.setTrack(t.title, t.artist, t.album, (t.suffix || '').toUpperCase());
+    loadArt(t.coverArt);
+    document.title = `${t.artist ? t.artist + ' – ' : ''}${t.title} · G&G Rack`;
+  }
+  async function playRandom() {
+    if (!S.creds) return;
+    toast('Picking random songs…');
+    try {
+      const list = await Subsonic.randomSongs(S.creds, 50);
+      if (!list.length) { toast('No songs found in the library'); return; }
+      S.resumePos = null; playQueue(list, 0, 'Random');
+    } catch (e) { toast('Could not get random songs: ' + (e.message || e)); }
+  }
+
+  function startCurrent(keepResume) {
     const t = S.queue[S.qi];
     if (!t || !S.creds) return;
+    if (!keepResume) S.resumePos = null;
     const c = S.creds;
     rack.setSource(S.source);
     rack.setTrack(t.title, t.artist, t.album, (t.suffix || '').toUpperCase());
@@ -286,8 +329,8 @@
   }
   function toggle() {
     if (!Eng.cur || !Eng.cur.getAttribute('src')) {
-      if (S.queue.length) startCurrent();
-      else toast('Pick something from Library first');
+      if (S.queue.length) startCurrent(true);
+      else playRandom();
       return;
     }
     Eng.ensureCtx();
@@ -448,7 +491,7 @@
     $('login').classList.add('hidden');
     $('who').textContent = `${S.creds.user} @ ${hostOf(S.creds.baseUrl)}`;
     $('ver').textContent = 'v' + (window.GNG_WEB_VERSION || '?');
-    views = []; buildTabs();
+    views = []; buildTabs(); restoreLast();
   }
 
   $('loginForm').addEventListener('submit', async (e) => {
@@ -563,8 +606,9 @@
   wake();
 
   window.addEventListener('resize', () => { rack.resize(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { rack.resize(); Eng.wakeCtx(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(true); else { rack.resize(); Eng.wakeCtx(); } });
   window.addEventListener('pageshow', () => Eng.wakeCtx());
+  window.addEventListener('pagehide', () => saveLast(true));
   window.addEventListener('focus', () => Eng.wakeCtx());
   // iOS only lets a resume succeed inside a tap, so any touch or key also retries it
   ['touchend', 'pointerdown', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, () => Eng.wakeCtx(), { passive: true }));

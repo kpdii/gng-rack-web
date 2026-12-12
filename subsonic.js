@@ -167,6 +167,10 @@ const Subsonic = (() => {
       const r = await getJson(c, 'getPlaylist', { id });
       return parseTracks(r.playlist && r.playlist.entry);
     },
+    async randomSongs(c, size) {
+      const r = await getJson(c, 'getRandomSongs', { size: size || 50 });
+      return parseTracks(r.randomSongs && r.randomSongs.song);
+    },
     async searchAll(c, query) {
       const r = await getJson(c, 'search3', { query, songCount: 30, albumCount: 20, artistCount: 20 });
       const s = r.searchResult3 || {};
