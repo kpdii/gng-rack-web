@@ -197,7 +197,9 @@
       if (!this.zeroSince) this.zeroSince = now;
       if (!this.silentMsg && now - this.zeroSince > 6000) {
         this.silentMsg = true;
-        rack.setMessage('NO AUDIO DATA · this browser plays the station but gives the page no audio to analyze');
+        const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        rack.setMessage(ios ? 'NO METERS ON LIVE RADIO · Safari on iPhone and iPad does not let pages analyze live streams. Songs work.'
+          : 'NO AUDIO DATA · this browser plays the station but gives the page no audio to analyze');
       }
     },
 
