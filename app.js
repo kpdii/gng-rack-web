@@ -295,7 +295,7 @@
   }
   function seekBy(sec) { if (Eng.cur && !S.radio && isFinite(Eng.cur.duration)) Eng.cur.currentTime = clamp(Eng.cur.currentTime + sec, 0, Eng.cur.duration); }
   function setVol(v) { S.vol = clamp(v, 0, 1); $('vol').value = S.vol; store.set('gng.vol', S.vol); Eng.applyVolume(); }
-  function syncPlayBtn() { const p = Eng.cur && !Eng.cur.paused; $('bPlay').innerHTML = $('dPlay').innerHTML = p ? '&#9208;' : '&#9654;'; }
+  function syncPlayBtn() { const p = Eng.cur && !Eng.cur.paused; $('bPlay').innerHTML = p ? '&#9208;' : '&#9654;'; $('dPlay').innerHTML = p ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>'; }
 
   function updateSession() {
     if (!('mediaSession' in navigator)) return;

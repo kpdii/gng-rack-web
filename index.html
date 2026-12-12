@@ -44,12 +44,13 @@
   #dock { display:none; }
   @media (hover:none) and (pointer:coarse) {
     #bPrev, #bPlay, #bNext { display:none; }
-    #dock { position:fixed; left:50%; transform:translateX(-50%); bottom:max(14px, env(safe-area-inset-bottom)); display:flex; gap:14px; z-index:6;
-      padding:8px; border-radius:18px; background:rgba(5,8,12,.72); border:1px solid var(--line); }
-    :root { --dk:clamp(56px,min(19vw,13vh),92px); }
-    canvas#stage { height:calc(100% - var(--dk) - 40px); }   /* the dock gets its own band, so it never covers the spectrum or progress line */
-    #dock button { width:var(--dk); height:var(--dk); border-radius:16px; font-size:calc(var(--dk) * .42); line-height:1; padding:0; }
-    #dock button#dPlay { width:calc(var(--dk) * 1.35); background:var(--accent); color:#04101a; border-color:transparent; }
+    :root { --dk:clamp(52px,min(15vw,10vh),70px); }
+    canvas#stage { height:calc(100% - var(--dk) - 30px); }   /* the dock gets its own band, so it never covers the spectrum or progress line */
+    #dock { position:fixed; left:50%; transform:translateX(-50%); bottom:max(12px, env(safe-area-inset-bottom)); display:flex; gap:clamp(10px,4vw,26px); align-items:center; z-index:6; }
+    #dock button { width:var(--dk); height:var(--dk); border-radius:50%; padding:0; display:grid; place-items:center;
+      background:rgba(5,8,12,.55); border:1px solid var(--line); color:var(--muted, #9fb0c4); }
+    #dock button svg { width:46%; height:46%; fill:currentColor; }
+    #dock button#dPlay { width:calc(var(--dk) * 1.22); height:calc(var(--dk) * 1.22); color:var(--accent); border-color:var(--accent); }
   }
 
   #toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); max-width:min(720px,90vw); padding:9px 14px; border-radius:8px;
@@ -107,9 +108,9 @@
 </div>
 
 <div id="dock" role="group" aria-label="Transport">
-  <button id="dPrev" aria-label="Previous">&#9198;</button>
-  <button id="dPlay" aria-label="Play or pause">&#9654;</button>
-  <button id="dNext" aria-label="Next">&#9197;</button>
+  <button id="dPrev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="3" height="14"/><path d="M20 5v14L9 12z"/></svg></button>
+  <button id="dPlay" aria-label="Play or pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></button>
+  <button id="dNext" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="17" y="5" width="3" height="14"/><path d="M4 5v14l11-7z"/></svg></button>
 </div>
 
 <aside id="menu" aria-label="Library">
@@ -144,11 +145,11 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script>window.GNG_WEB_VERSION="2026.12.12.2";</script>
-<script src="skins.js?v=2026.12.12.2"></script>
-<script src="subsonic.js?v=2026.12.12.2"></script>
-<script src="rack.js?v=2026.12.12.2"></script>
-<script src="app.js?v=2026.12.12.2"></script>
+<script>window.GNG_WEB_VERSION="2026.12.12.3";</script>
+<script src="skins.js?v=2026.12.12.3"></script>
+<script src="subsonic.js?v=2026.12.12.3"></script>
+<script src="rack.js?v=2026.12.12.3"></script>
+<script src="app.js?v=2026.12.12.3"></script>
 <script>
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
