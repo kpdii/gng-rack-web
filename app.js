@@ -81,8 +81,16 @@
         src.connect(gain); gain.connect(ctx.destination);
         this.ctx = ctx; this.gain = gain; this.anL = anL; this.anR = anR;
         this.analyzer = new Analyzer(ctx.sampleRate);
+        ctx.onstatechange = () => { if (ctx.state !== 'running') this.wakeCtx(); };
       }
       if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    },
+
+    /** iOS suspends or "interrupts" the audio context when the page is hidden or the phone locks; the meters go dead until it is resumed. */
+    wakeCtx() {
+      const c = this.ctx;
+      if (!c || c.state === 'running') return;
+      try { const r = c.resume(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* needs a tap: the touch hook below retries */ }
     },
 
     corsAllowed(host) { return !S.corsBad[host]; },
@@ -555,7 +563,11 @@
   wake();
 
   window.addEventListener('resize', () => { rack.resize(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) rack.resize(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { rack.resize(); Eng.wakeCtx(); } });
+  window.addEventListener('pageshow', () => Eng.wakeCtx());
+  window.addEventListener('focus', () => Eng.wakeCtx());
+  // iOS only lets a resume succeed inside a tap, so any touch or key also retries it
+  ['touchend', 'pointerdown', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, () => Eng.wakeCtx(), { passive: true }));
 
   // ---------------------------------------------------------------------------------------------
   // start
